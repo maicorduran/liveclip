@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveClip — Panel del administrador</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Arial, sans-serif; margin: 0; background: #0f1220; color: #f2f2f2; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p.sub { color: #b9bdd1; margin: 0 0 20px; }
+  .card { background: #1b1f33; border: 1px solid #2c3152; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-size: 14px; margin: 10px 0 4px; }
+  input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #3a4066; background: #10132a; color: #fff; font-size: 15px; }
+  button { cursor: pointer; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 15px; font-weight: 600; }
+  .btn-main { background: #ff5a5f; color: #fff; margin-top: 14px; }
+  .btn-approve { background: #22a06b; color: #fff; padding: 7px 12px; margin-right: 6px; }
+  .btn-remove { background: #c0392b; color: #fff; padding: 7px 12px; }
+  .btn-ghost { background: transparent; color: #b9bdd1; border: 1px solid #3a4066; }
+  .count { font-size: 18px; font-weight: 700; }
+  .count span { color: #ff8a8e; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #2c3152; vertical-align: top; }
+  th { color: #b9bdd1; font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+  .badge.pendiente { background: #8a6d1b; color: #ffe9a8; }
+  .badge.aprobado { background: #14532d; color: #86efac; }
+  #msg { margin: 10px 0; color: #ffd166; }
+  .hidden { display: none; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  @media (max-width: 640px) { table, thead, tbody, th, td, tr { display: block; } thead { display: none; } td { border-bottom: 0; padding: 4px 0; } tr { border-bottom: 1px solid #2c3152; padding: 10px 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>LiveClip — Panel del administrador</h1>
+  <p class="sub">Solo Michael, el propietario. Aquí ves cuánta gente tienes y decides quién entra y quién sale.</p>
+
+  <!-- Paso 1: entrar con la contraseña del dueño -->
+  <section class="card" id="loginCard">
+    <h2 style="margin:0 0 6px;font-size:18px;">Entrar como propietario</h2>
+    <p style="margin:0;color:#b9bdd1;font-size:14px;">Usa la contraseña que pusiste en el hosting como <b>ADMIN_PASSWORD</b>. No es tu contraseña de YouTube ni de TikTok.</p>
+    <label for="password">Contraseña del administrador</label>
+    <input type="password" id="password" autocomplete="current-password" placeholder="Escribe tu contraseña de administrador">
+    <button class="btn-main" id="loginBtn">Entrar</button>
+    <p id="msg"></p>
+  </section>
+
+  <!-- Paso 2: la planilla de personas -->
+  <section class="card hidden" id="panelCard">
+    <div class="row" style="justify-content:space-between;">
+      <p class="count">Tienes <span id="count">0</span> personas registradas · <span id="approvedCount">0</span> con acceso · <span id="pendingCount">0</span> esperando</p>
+      <button class="btn-ghost" id="logoutBtn">Salir</button>
+    </div>
+    <div class="row">
+      <button class="btn-ghost" id="refreshBtn">Actualizar lista</button>
+    </div>
+    <div style="overflow-x:auto;margin-top:12px;">
+      <table>
+        <thead><tr><th>Nombre</th><th>Correo</th><th>Publica en</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6">Cargando…</td></tr></tbody>
+      </table>
+    </div>
+    <p style="color:#b9bdd1;font-size:13px;">Aprobar = esa persona ya puede generar y descargar clips. Eliminar = le quitas el acceso (por ejemplo, si no pagó el mes). Eliminar borra su registro de esta lista.</p>
+    <p id="panelMsg"></p>
+  </section>
+</main>
+
+<script>
+  const api = ''; // misma dirección del servidor (el panel vive dentro del servidor)
+  let token = sessionStorage.getItem('liveclip_admin_token') || '';
+
+  const $ = (id) => document.getElementById(id);
+  function showMsg(text) { $('msg').textContent = text || ''; }
+  function showPanelMsg(text) { $('panelMsg').textContent = text || ''; }
+
+  async function loadList() {
+    showPanelMsg('');
+    const res = await fetch(api + '/api/admin/registrations', { headers: { 'Authorization': 'Bearer ' + token } });
+    const data = await res.json();
+    if (!res.ok) {
+      showPanelMsg(data.error || 'No se pudo cargar la lista. Vuelve a entrar.');
+      if (res.status === 401) showLogin();
+      return;
+    }
+    $('count').textContent = data.count;
+    $('approvedCount').textContent = data.approvedCount;
+    $('pendingCount').textContent = data.pendingCount;
+    const rows = $('rows');
+    if (!data.registrations.length) {
+      rows.innerHTML = '<tr><td colspan="6">Todavía no hay registros.</td></tr>';
+      return;
+    }
+    rows.innerHTML = '';
+    for (const r of data.registrations) {
+      const tr = document.createElement('tr');
+      const date = new Date(r.createdAt).toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      tr.innerHTML =
+        '<td>' + escapeHtml(r.name) + '</td>' +
+        '<td>' + escapeHtml(r.email) + '</td>' +
+        '<td>' + escapeHtml(r.platform || '—') + '</td>' +
+        '<td>' + date + '</td>' +
+        '<td><span class="badge ' + r.status + '">' + r.status + '</span></td>' +
+        '<td></td>';
+      const cell = tr.lastElementChild;
+      if (r.status !== 'aprobado') {
+        const b = document.createElement('button');
+        b.className = 'btn-approve'; b.textContent = 'Aprobar';
+        b.onclick = () => act(r.id, 'approve');
+        cell.appendChild(b);
+      }
+      const del = document.createElement('button');
+      del.className = 'btn-remove'; del.textContent = 'Eliminar acceso';
+      del.onclick = () => {
+        if (confirm('¿Quitar el acceso a ' + r.name + ' (' + r.email + ')? Ya no podrá generar ni descargar clips.')) act(r.id, 'remove');
+      };
+      cell.appendChild(del);
+      rows.appendChild(tr);
+    }
+  }
+
+  async function act(id, what) {
+    showPanelMsg('');
+    const res = await fetch(api + '/api/admin/' + what + '/' + encodeURIComponent(id), {
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + token },
+    });
+    const data = await res.json();
+    if (!res.ok) { showPanelMsg(data.error || 'No se pudo hacer.'); return; }
+    showPanelMsg(what === 'approve' ? 'Aprobado. Esa persona ya puede entrar.' : 'Acceso eliminado.');
+    loadList();
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function showLogin() {
+    token = ''; sessionStorage.removeItem('liveclip_admin_token');
+    $('panelCard').classList.add('hidden');
+    $('loginCard').classList.remove('hidden');
+  }
+  function showPanel() {
+    $('loginCard').classList.add('hidden');
+    $('panelCard').classList.remove('hidden');
+    loadList();
+  }
+
+  $('loginBtn').onclick = async () => {
+    showMsg('');
+    const password = $('password').value;
+    if (!password) { showMsg('Escribe la contraseña del administrador.'); return; }
+    const res = await fetch(api + '/api/admin/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const data = await res.json();
+    if (!res.ok) { showMsg(data.error || 'No se pudo entrar.'); return; }
+    token = data.token;
+    sessionStorage.setItem('liveclip_admin_token', token);
+    $('password').value = '';
+    showPanel();
+  };
+  $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+  $('refreshBtn').onclick = loadList;
+  $('logoutBtn').onclick = showLogin;
+
+  if (token) showPanel();
+</script>
+</body>
+</html>
