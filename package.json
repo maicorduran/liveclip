@@ -1,1 +1,0 @@
-{"description":"Servidor independiente de LiveClip: corta clips de videos de YouTube, les pone subtítulos y contexto, y gestiona registros con panel del administrador.","engines":{"node":">=18"},"license":"UNLICENSED","main":"server.js","name":"liveclip-v2-server","private":true,"scripts":{"start":"node server.js"},"version":"2.0.0"}
